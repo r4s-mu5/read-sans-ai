@@ -1,0 +1,48 @@
+![read-sans-ai — encoded marks beside the readable project name](assets/banner.png)
+
+Read [Sans AI](https://www.rmit.edu.au/about/schools-colleges/media-and-communication/industry/sans-ai) PDFs and screenshots. Sans AI changes the codes behind the letters. This reader renders the page, runs Tesseract on the pixels, and writes a page-numbered transcript to stdout. The CLI runs offline and needs no model or API key.
+
+### Read a page
+
+Install Python 3, Tesseract with the language data you need, and Poppler for PDF input. On Debian or Ubuntu:
+
+```sh
+sudo apt install python3 tesseract-ocr tesseract-ocr-eng poppler-utils
+```
+
+From the project directory:
+
+```sh
+python3 scripts/read_document.py scene.pdf --pages 2 --render-dir review
+python3 scripts/read_document.py screenshot.png > transcript.txt
+```
+
+The first command prints a transcript headed `[Page 2]` and saves `review/page-2.png`. Use a fresh directory for each run. Omit `--pages` to read the whole PDF, or pass a range such as `2-4`. Image inputs can be JPEG or single-frame PNG. English is the default. Use `--language` with a code from `tesseract --list-langs`.
+
+### Use it with an agent
+
+| Host capability | Input |
+| --- | --- |
+| Agent Skills client | Place [SKILL.md](SKILL.md) and `scripts/` together in a skill directory named `read-sans-ai`. A client with shell access can invoke the reader. |
+| Image input, including a cloud chat | Supply a screenshot or rendered PDF page with the question. The instructions in `SKILL.md` also work as ordinary Markdown. |
+| Text input only | Run the CLI where the document lives and pass its stdout to the model. Include the page markers. Exact quotations need a visual check. |
+
+Gemini CLI 0.72.0 discovered this skill in its user skills directory. From the project root:
+
+```sh
+dest="$HOME/.gemini/skills/read-sans-ai"
+mkdir -p "$dest/scripts"
+cp SKILL.md "$dest/"
+cp scripts/read_document.py "$dest/scripts/"
+gemini skills list
+```
+
+For Claude Code, use `.claude/skills/read-sans-ai/` inside the project. [Claude Code skill directories](https://code.claude.com/docs/en/skills)
+
+For a web page, capture the passage after its font has loaded. Scrambled clipboard text alone is insufficient. [Agent Skills format](https://agentskills.io/specification)
+
+### Accuracy
+
+In two exports of the same scene from the Sans AI 4.5.8 PDF engine, OCR recovered both dialogue lines. It read *MÁRA* as *MARA* twice and misread the year once. Both details were legible in the page images. The [benchmark](benchmark/README.md) includes the source scene, fixture generator, and scoring procedure.
+
+[MIT license](LICENSE). The RMIT font is distributed separately.

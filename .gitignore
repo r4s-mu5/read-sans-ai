@@ -1,0 +1,16 @@
+# Local credentials and Python environments
+.env
+.env.*
+*.pem
+*.key
+.venv/
+__pycache__/
+
+# Input documents and output from the README examples
+*.pdf
+*.jpg
+*.jpeg
+*.png
+!/assets/banner.png
+/review/
+/transcript.txt
