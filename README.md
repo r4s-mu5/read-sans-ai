@@ -19,6 +19,17 @@ python3 scripts/read_document.py screenshot.png > transcript.txt
 
 The first command prints a transcript headed `[Page 2]` and saves `review/page-2.png`. Use a fresh directory for each run. Omit `--pages` to read the whole PDF, or pass a range such as `2-4`. Image inputs can be JPEG or single-frame PNG. English is the default. Use `--language` with a code from `tesseract --list-langs`.
 
+### Find a passage
+
+```sh
+python3 scripts/read_document.py scene.pdf --find receipt --pages 2 --context 0 --crop-dir review
+python3 scripts/read_document.py scene.pdf --find "tide" --cache-dir ocr-cache
+```
+
+Search prints up to five matches with one neighboring OCR line on either side by default. Use `--max-matches` to adjust the limit. `--context 0` returns the matched lines. Matching folds accents and case, so a search for MÁRA can find an OCR reading of MARA. A search miss can also mean the OCR missed the word. Try nearby text when checking an uncertain name or date.
+
+Install Pillow (`python3 -m pip install Pillow`) if you want padded PNG crops of matching passages. Reuse an optional private cache for follow-up queries. It contains readable OCR text and word positions. Cached PDF pages still need rendering. For a suspect field, retry only its page with `--dpi 225` and inspect the crop. Small text or multiple columns may require a wider view.
+
 ### Use it with an agent
 
 | Host capability | Input |
@@ -33,7 +44,7 @@ Gemini CLI 0.72.0 discovered this skill in its user skills directory. From the p
 dest="$HOME/.gemini/skills/read-sans-ai"
 mkdir -p "$dest/scripts"
 cp SKILL.md "$dest/"
-cp scripts/read_document.py "$dest/scripts/"
+cp scripts/*.py "$dest/scripts/"
 gemini skills list
 ```
 

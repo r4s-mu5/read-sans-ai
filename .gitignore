@@ -14,3 +14,7 @@ __pycache__/
 !/assets/banner.png
 /review/
 /transcript.txt
+
+# Local word-coordinate cache
+/ocr-cache/
+*.tsv

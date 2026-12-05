@@ -1,0 +1,111 @@
+"""Find token sequences in Tesseract TSV and locate their visible context."""
+import csv
+from dataclasses import dataclass
+import io
+import math
+import os
+import re
+import unicodedata
+
+
+def tokens(text):
+    folded = unicodedata.normalize("NFD", text.casefold())
+    plain = "".join(char for char in folded if not unicodedata.combining(char))
+    return re.findall(r"[^\W_]+", plain)
+
+
+@dataclass
+class Word:
+    text: str
+    confidence: float
+    box: tuple
+
+
+def parse_lines(tsv):
+    rows = csv.DictReader(io.StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE)
+    fields = "level block_num par_num line_num left top width height conf text".split()
+    if not set(fields).issubset(rows.fieldnames or ()):
+        raise ValueError("Invalid OCR TSV header.")
+    lines = []
+    last_key = None
+    for row in rows:
+        try:
+            if row["level"] != "5":
+                continue
+            if row["text"] is None or None in row:
+                raise ValueError
+            key = tuple(int(row[k]) for k in ("block_num", "par_num", "line_num"))
+            x, y, w, h = (int(row[k]) for k in ("left", "top", "width", "height"))
+            confidence = float(row["conf"])
+            if min(x, y) < 0 or min(w, h) <= 0 or not math.isfinite(confidence):
+                raise ValueError
+        except (ValueError, TypeError) as error:
+            raise ValueError(f"Invalid OCR TSV at row {rows.line_num}.") from error
+        if key != last_key:
+            lines.append((key[:2], []))
+            last_key = key
+        lines[-1][1].append(Word(row["text"], confidence, (x, y, x + w, y + h)))
+    return lines
+
+
+def crop_image(image_path, words, destination):
+    try:
+        from PIL import Image
+    except ImportError as error:
+        raise ValueError("Install Pillow to save evidence crops.") from error
+    with Image.open(image_path) as image:
+        left, top, right, bottom = zip(*(word.box for word in words))
+        box = (max(0, min(left) - 16), max(0, min(top) - 16),
+               min(image.width, max(right) + 16), min(image.height, max(bottom) + 16))
+        if box[0] >= box[2] or box[1] >= box[3]:
+            raise ValueError("OCR bounds do not overlap this page.")
+        output = os.fdopen(os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb")
+        try:
+            with output:
+                image.crop(box).save(output, format="PNG")
+        except BaseException:
+            destination.unlink(missing_ok=True)
+            raise
+
+
+def report_matches(tsv, query, context, limit, image_path, page, crop_dir):
+    lines = parse_lines(tsv)
+    index = [(token, i, word) for i, (_, words) in enumerate(lines)
+             for word in words for token in tokens(word.text)]
+    found = 0
+    last_span = None
+    for start, (token, first_line, _) in enumerate(index):
+        if token != query[0]:
+            continue
+        match = index[start:start + len(query)]
+        if [item[0] for item in match] != query:
+            continue
+        last_line = match[-1][1]
+        if lines[first_line][0] != lines[last_line][0]:
+            continue
+        span = (first_line, last_line)
+        if span == last_span:
+            continue
+        last_span = span
+        region = lines[max(0, first_line-context):last_line+context+1]
+        found += 1
+        print(f"[Page {page}, match {found}]")
+        for _, words in region:
+            line = " ".join(word.text for word in words)
+            if len(line) > 1000:
+                # Keep the actual hit in view even if OCR merged several columns.
+                hits = {id(word) for _, _, word in match}
+                anchor = next((i for i, word in enumerate(words) if id(word) in hits), 0)
+                offset = sum(len(word.text) + 1 for word in words[:anchor])
+                begin = max(0, offset - 160)
+                line = ("… " if begin else "") + line[begin:begin + 1000] + (" …" if begin + 1000 < len(line) else "")
+            print(line)
+        if min(word.confidence for _, _, word in match) < 70:
+            print("Low OCR confidence in the match. Verify the visible characters.")
+        if crop_dir is not None:
+            dest = crop_dir / f"page-{page}-match-{found}.png"
+            crop_image(image_path, [word for _, words in region for word in words], dest)
+            print(f"Crop: {dest}")
+        if found == limit:
+            break
+    return found

@@ -5,22 +5,9 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
-import sys
 import tempfile
 
-
-def run_tool(args):
-    try:
-        result = subprocess.run(
-            args, capture_output=True, env={**os.environ, "LC_ALL": "C"}
-        )
-    except FileNotFoundError as error:
-        raise ValueError(f"Missing command {args[0]}. Install its package and retry.") from error
-    if result.returncode:
-        detail = result.stderr.decode("utf-8", "replace").strip()
-        raise ValueError(f"{args[0]} failed: {detail or result.returncode}")
-    return result.stdout.decode("utf-8", "replace")
+from ocr_cache import load_words, run_tool
 
 
 def page_interval(value, count):
@@ -71,8 +58,21 @@ def retain_image(source, destination):
         raise
 
 
-def read_document(path, selection, language, render_dir=None):
+def read_document(path, selection, language, render_dir=None, find=None,
+                  context=1, max_matches=5, crop_dir=None, cache_dir=None, dpi=None):
     is_pdf = identify_input(path) == "pdf"
+    if dpi is not None and (not is_pdf or not 72 <= dpi <= 600):
+        raise ValueError("--dpi requires a PDF and a resolution between 72 and 600.")
+    if find is not None:
+        from find_passage import report_matches, tokens
+        query = tokens(find)
+        if not query or len(query) > 100:
+            raise ValueError("--find needs between 1 and 100 searchable words.")
+        if not 0 <= context <= 5 or not 1 <= max_matches <= 100:
+            raise ValueError("Use 0–5 context lines and 1–100 matches.")
+        if crop_dir is not None:
+            crop_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    found = 0
     if render_dir is not None and not is_pdf:
         raise ValueError("--render-dir applies to PDF input.")
     count = 1
@@ -95,13 +95,24 @@ def read_document(path, selection, language, render_dir=None):
             if is_pdf:
                 prefix = Path(workdir) / "page"
                 run_tool(["pdftoppm", "-f", str(page), "-l", str(page),
-                          "-r", "300", "-gray", "-png", "-singlefile", str(path), str(prefix)])
+                          "-r", str(dpi or 300), "-gray", "-png", "-singlefile", str(path), str(prefix)])
                 image_path = prefix.with_suffix(".png")
                 if render_dir is not None:
                     retain_image(image_path, render_dir / f"page-{page}.png")
+            if find is not None:
+                tsv = load_words(image_path, language, page, cache_dir)
+                found += report_matches(tsv, query, context, max_matches - found,
+                                        image_path, page, crop_dir)
+                if found == max_matches:
+                    print(f"Stopped at the match limit ({max_matches}).")
+                    break
+                continue
             content = run_tool(["tesseract", str(image_path), "stdout", "-l", language])
             print(f"[Page {page}]")
             print(content.rstrip())
+    if find is not None and not found:
+        print("No matching OCR words on the selected pages. Recognition errors can hide "
+              "a visible passage. Inspect the page or try a shorter phrase.")
 
 
 def main():
@@ -110,9 +121,20 @@ def main():
     parser.add_argument("--pages", help="One page or an inclusive range, such as 2-3")
     parser.add_argument("--language", default="eng", help="Installed Tesseract language code(s)")
     parser.add_argument("--render-dir", type=Path, help="Retain PDF page-N.png images here")
+    parser.add_argument("--find", help="Find a case- and accent-insensitive word or phrase")
+    parser.add_argument("--context", type=int, help="Neighboring OCR lines per side (default 1)")
+    parser.add_argument("--max-matches", type=int, help="Maximum matches in total (default 5)")
+    parser.add_argument("--crop-dir", type=Path, help="Save a padded PNG for each search match")
+    parser.add_argument("--cache-dir", type=Path, help="Reuse local OCR for phrase searches")
+    parser.add_argument("--dpi", type=int, help="PDF render resolution, 72–600 (default 300)")
     args = parser.parse_args()
+    if args.find is None and any(v is not None for v in (args.context, args.max_matches, args.crop_dir, args.cache_dir)):
+        parser.error("--context, --max-matches, --crop-dir and --cache-dir require --find")
     try:
-        read_document(args.file.resolve(), args.pages, args.language, args.render_dir)
+        read_document(args.file.resolve(), args.pages, args.language, args.render_dir, args.find,
+                      1 if args.context is None else args.context,
+                      5 if args.max_matches is None else args.max_matches, args.crop_dir,
+                      args.cache_dir, args.dpi)
     except (OSError, ValueError) as error:
         parser.exit(1, f"read_document: {error}\n")
 
