@@ -48,6 +48,37 @@ class LazyRenderTests(unittest.TestCase):
         self.assertEqual([call.args[2].name for call in crop.call_args_list],
                          ["page-2-match-1.png", "page-2-match-2.png"])
 
+    def test_batch_reads_each_page_once_and_shares_an_evidence_render(self):
+        sys.path.insert(0, str(READER.parent))
+        self.addCleanup(sys.path.remove, str(READER.parent))
+        import find_passage
+        import read_document
+
+        header = "level\tblock_num\tpar_num\tline_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+        row = "5\t1\t1\t1\t20\t20\t50\t20\t-1\t"
+        reader = Mock()
+        reader.page_tsv.side_effect = [header + row + "Zeta\n",
+                                       header + row + "Alpha Beta\n"]
+        rendered = Path("rendered.png")
+        with tempfile.TemporaryDirectory() as workdir, redirect_stdout(io.StringIO()), \
+                redirect_stderr(io.StringIO()), \
+                patch.dict(sys.modules, {"font_reader": SimpleNamespace(FontReader=Mock(return_value=reader))}), \
+                patch.object(read_document, "run_tool", return_value="Pages: 3\n"), \
+                patch.object(read_document, "render_page", return_value=rendered) as render, \
+                patch.object(find_passage, "crop_image", side_effect=lambda image, words, destination: destination) as crop:
+            root = Path(workdir)
+            pdf = root / "input.pdf"
+            pdf.write_bytes(b"%PDF-1.4\n")
+            read_document.read_document(pdf, None, "eng", find=["Alpha", "Beta"],
+                                        context=0, max_matches=1, crop_dir=root / "evidence",
+                                        reference_font=root / "template.ttf")
+
+        self.assertEqual([call.args for call in reader.page_tsv.call_args_list], [(1, 300), (2, 300)])
+        render.assert_called_once()
+        self.assertEqual([call.args[0] for call in crop.call_args_list], [rendered, rendered])
+        self.assertEqual([call.args[2].name for call in crop.call_args_list],
+                         ["query-1-page-2-match-1.png", "query-2-page-2-match-1.png"])
+
 
 @unittest.skipUnless(find_spec("PIL"), "Pillow is unavailable")
 @unittest.skipUnless(

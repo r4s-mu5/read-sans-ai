@@ -50,6 +50,8 @@ On the two scene exports, searching for “receipt” with `--context 0 --crop-d
 
 On a 12-page Sans AI 4.5.8 export with one hit on the last page, deferring full-resolution renders reduced the count from 12 to 1. The 675 × 76 evidence crop was pixel-identical. With the new glyph scorer and deferred rendering, median CLI wall time across three runs fell from 7.97 s to 2.69 s. A query with no hit used zero full-resolution renders and went from 7.67 s to 2.39 s. Font matching still verified all 12 pages in each run. Full transcription with the new scorer went from 2.56 s to 2.27 s with identical stdout.
 
+On the same export, five lookups with `--context 0` took 9.95 s in separate invocations and 2.36 s with repeated `--find` options, measured as the median of three trials. The queries included a hit on the last page, a miss, and recurring words that reached the match limit. The batch ran one verification pass and returned the same results per query.
+
 ## Font-assisted PDF reading
 
 [holdout.json](holdout.json) contains three original documents and their exact fields. The dispatch note and garden note take one page each. The notebook takes two. We exported each source twice through the Sans AI 4.5.8 PDF writer with its regular template. Each pair had different native text. The reader received only the protected PDF and the extension's local template directory. The scorer alone received the answer key.

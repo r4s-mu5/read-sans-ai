@@ -17,7 +17,7 @@ Search returns matching lines and physical page numbers. Context defaults to one
 
 For a local PDF, add `--reference-font /path/to/extension/fonts` if the Sans AI templates are available. A single matching labelled TTF also works. The reader matches letter shapes locally and uses OCR on pages it cannot verify. Keep the page marker and matched lines from stdout. The per-page method is on stderr.
 
-For follow-up searches on the same document, opt into a private local cache with `--cache-dir ocr-cache`. It holds recognized words and coordinates. For a full transcription, omit `--find`. For a long document, redirect the transcript to a local file and read the parts needed for the answer.
+Repeat `--find` in one command for several passages on the same document. Each query gets its own results and match limit. For follow-up OCR searches across runs, opt into a private local cache with `--cache-dir ocr-cache`. It holds recognized words and coordinates. For a full transcription, omit `--find`. For a long document, redirect the transcript to a local file and read the parts needed for the answer.
 
 For exact names, digits and quotations, open the matching crop and cite the page. When columns mix, read one column at a time with `--region LEFT,TOP,RIGHT,BOTTOM`, in percentages from the displayed page's top-left corner. For the right half use `--region 50,0,100,100`. The reader uses OCR for the selected region. If a PDF character is unclear, try `--dpi 225` or inspect the page with `--render-dir`. Mark unresolved characters as unclear. With OCR text alone, label the quotation provisional.
 

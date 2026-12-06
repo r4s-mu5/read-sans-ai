@@ -167,7 +167,14 @@ def report_matches(
     tsv, query, context, limit, image_path, page, crop_dir, *,
     literal=False, lazy_render=None,
 ):
-    lines = parse_lines(tsv)
+    return report_page_matches(parse_lines(tsv), query, context, limit, image_path,
+                               page, crop_dir, literal=literal, lazy_render=lazy_render)
+
+
+def report_page_matches(
+    lines, query, context, limit, image_path, page, crop_dir, *,
+    literal=False, lazy_render=None, output=None, crop_prefix="",
+):
     matches = literal_matches(lines, query) if literal else tolerant_matches(lines, query)
     found = 0
     last_span = None
@@ -179,7 +186,7 @@ def report_matches(
         last_span = span
         region = lines[max(0, first_line-context):last_line+context+1]
         found += 1
-        print(f"[Page {page}, match {found}]")
+        print(f"[Page {page}, match {found}]", file=output)
         for _, words in region:
             line = " ".join(word.text for word in words)
             if len(line) > 1000:
@@ -189,15 +196,15 @@ def report_matches(
                 offset = sum(len(word.text) + 1 for word in words[:anchor])
                 begin = max(0, offset - 160)
                 line = ("… " if begin else "") + line[begin:begin + 1000] + (" …" if begin + 1000 < len(line) else "")
-            print(line)
+            print(line, file=output)
         if any(0 <= word.confidence < 70 for _, word in match):
-            print("Low OCR confidence in the match. Verify the visible characters.")
+            print("Low OCR confidence in the match. Verify the visible characters.", file=output)
         if crop_dir is not None:
             if image_path is None and lazy_render is not None:
                 image_path = lazy_render()
-            dest = crop_dir / f"page-{page}-match-{found}.png"
+            dest = crop_dir / f"{crop_prefix}page-{page}-match-{found}.png"
             dest = crop_image(image_path, [word for _, words in region for word in words], dest)
-            print(f"Crop: {dest}")
+            print(f"Crop: {dest}", file=output)
         if found == limit:
             break
     return found

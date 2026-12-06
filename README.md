@@ -30,6 +30,14 @@ Search prints up to five matches with one neighboring line on either side by def
 
 Add `--literal` to preserve case, accents, and punctuation when searching for a code or exact spelling. For example, `--find "VA-391" --literal` distinguishes it from `VA_391`. Literal search treats spacing between words and across line wraps as a single space.
 
+Repeat `--find` to search for several passages in one pass.
+
+```sh
+python3 scripts/read_document.py scene.pdf --find receipt --find "tide" --context 0
+```
+
+The reader processes each page once. Results are grouped in query order under `[Query N]`, and the match limit applies to each query. With `--crop-dir`, batch crop names start with `query-N-`. A single query uses the usual page markers and crop names.
+
 Install Pillow (`python3 -m pip install Pillow`) to save padded PNG crops of matching passages. Use an optional private OCR cache for follow-up queries. It stores recognized words and positions on disk. Cached PDF pages still need rendering. For a suspect field, retry its page at `--dpi 225` and inspect the crop.
 
 ### Read one column or region

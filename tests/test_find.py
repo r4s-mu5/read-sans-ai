@@ -137,6 +137,19 @@ class ReaderLookupTests(unittest.TestCase):
         self.assertIn("no match", result.stdout.lower())
         self.assertNotIn("Invoice 2024", result.stdout)
 
+    def test_multiple_find_options_report_independent_results_in_query_order(self):
+        result = self.run_reader(
+            "--find", "Invoice 2024", "--find", "Confidential cover", "--find", "missing",
+            "--max-matches", "1", "--context", "0",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        first, second, third = result.stdout.split("[Query ")[1:]
+        self.assertTrue(first.startswith('1] "Invoice 2024"\n[Page 2, match 1]\n'))
+        self.assertTrue(second.startswith('2] "Confidential cover"\n[Page 1, match 1]\n'))
+        self.assertTrue(third.startswith('3] "missing"\nNo matching words'))
+        self.assertIn("Stopped at the match limit (1).", first)
+        self.assertIn("Stopped at the match limit (1).", second)
+
     def test_find_limits_results_and_reuses_cached_ocr(self):
         opts = ("--pages", "2", "--cache-dir", "private cache", "--context", "0")
         capped = self.run_reader(*opts, "--find", "the", "--max-matches", "1")

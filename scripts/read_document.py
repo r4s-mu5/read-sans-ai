@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Read a local PDF or raster image with Poppler and Tesseract."""
+from __future__ import annotations
+
 import argparse
 from contextlib import ExitStack
-from functools import partial
+from dataclasses import dataclass
+from functools import lru_cache, partial
+from io import StringIO
+import json
 import os
 from pathlib import Path
 import re
@@ -123,10 +128,33 @@ def render_page(path, page, dpi, prefix, rasterizer="pdftoppm"):
     return prefix.with_suffix(".png")
 
 
+@dataclass
+class Search:
+    phrase: str
+    query: str | list[str]
+    output: StringIO | None
+    found: int = 0
+
+
+def prepare_searches(phrases, literal):
+    from find_passage import tokens
+
+    searches = []
+    for phrase in phrases:
+        query = phrase if literal else tokens(phrase)
+        if literal and not phrase.strip():
+            raise ValueError("--find with --literal requires non-whitespace text.")
+        if not literal and (not query or len(query) > 100):
+            raise ValueError("--find needs between 1 and 100 searchable words.")
+        searches.append(Search(phrase, query, StringIO() if len(phrases) > 1 else None))
+    return searches
+
+
 def read_document(path, selection, language, render_dir=None, find=None,
                   context=1, max_matches=5, crop_dir=None, cache_dir=None, dpi=None,
                   reference_font=None, literal=False, region=None):
-    if literal and find is None:
+    phrases = [find] if isinstance(find, str) else find
+    if literal and not phrases:
         raise ValueError("--literal requires --find.")
     if region is not None:
         from page_region import crop_region, parse_region
@@ -137,18 +165,16 @@ def read_document(path, selection, language, render_dir=None, find=None,
         raise ValueError("--reference-font requires a PDF.")
     if dpi is not None and (not is_pdf or not 72 <= dpi <= 600):
         raise ValueError("--dpi requires a PDF and a resolution between 72 and 600.")
-    if find is not None:
-        from find_passage import report_matches, tokens
-        query = find if literal else tokens(find)
-        if literal and not find.strip():
-            raise ValueError("--find with --literal requires non-whitespace text.")
-        if not literal and (not query or len(query) > 100):
-            raise ValueError("--find needs between 1 and 100 searchable words.")
+    if phrases:
         if not 0 <= context <= 5 or not 1 <= max_matches <= 100:
             raise ValueError("Use 0–5 context lines and 1–100 matches.")
+        searches = prepare_searches(phrases, literal)
         if crop_dir is not None:
             crop_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    found = 0
+    else:
+        searches = []
+    if searches:
+        from find_passage import parse_lines, report_page_matches
     if render_dir is not None and not is_pdf:
         raise ValueError("--render-dir applies to PDF input.")
     count = 1
@@ -197,17 +223,25 @@ def read_document(path, selection, language, render_dir=None, find=None,
                     retain_image(image_path, render_dir / f"page-{page}.png")
             elif is_pdf and crop_dir is not None:
                 image_path = None
-                lazy_render = partial(render_page, path, page, resolution, prefix)
+                lazy_render = lru_cache(maxsize=1)(partial(render_page, path, page, resolution, prefix))
             if region is not None:
                 image_path = crop_region(image_path, Path(workdir) / "region.png", region)
-            if find is not None:
+            if searches:
                 if tsv is None:
                     tsv = load_words(image_path, language, page, cache_dir)
-                found += report_matches(tsv, query, context, max_matches - found,
-                                        image_path, page, crop_dir, literal=literal,
-                                        lazy_render=lazy_render)
-                if found == max_matches:
-                    print(f"Stopped at the match limit ({max_matches}).")
+                lines = parse_lines(tsv)
+                for number, search in enumerate(searches, 1):
+                    if search.found == max_matches:
+                        continue
+                    crop_prefix = f"query-{number}-" if search.output is not None else ""
+                    search.found += report_page_matches(
+                        lines, search.query, context, max_matches - search.found,
+                        image_path, page, crop_dir, literal=literal, lazy_render=lazy_render,
+                        output=search.output, crop_prefix=crop_prefix,
+                    )
+                    if search.found == max_matches:
+                        print(f"Stopped at the match limit ({max_matches}).", file=search.output)
+                if all(search.found == max_matches for search in searches):
                     break
                 continue
             if tsv is None:
@@ -218,10 +252,14 @@ def read_document(path, selection, language, render_dir=None, find=None,
                                     for _, words in parse_lines(tsv))
             print(f"[Page {page}]")
             print(content.rstrip())
-    if find is not None and not found:
-        outcome = "No literal matches" if literal else "No matching words"
-        print(f"{outcome} on the selected pages. Recognition errors can hide "
-              "a visible passage. Inspect the page or try a shorter phrase.")
+    for number, search in enumerate(searches, 1):
+        if search.output is not None:
+            print(f"[Query {number}] {json.dumps(search.phrase, ensure_ascii=False)}")
+            print(search.output.getvalue(), end="")
+        if not search.found:
+            outcome = "No literal matches" if literal else "No matching words"
+            print(f"{outcome} on the selected pages. Recognition errors can hide "
+                  "a visible passage. Inspect the page or try a shorter phrase.")
 
 
 def main():
@@ -230,14 +268,15 @@ def main():
     parser.add_argument("--pages", help="One page or an inclusive range, such as 2-3")
     parser.add_argument("--language", default="eng", help="Installed Tesseract language code(s)")
     parser.add_argument("--render-dir", type=Path, help="Retain PDF page-N.png images here")
-    parser.add_argument("--find", help="Find a case- and accent-insensitive word or phrase")
+    parser.add_argument("--find", action="append",
+                        help="Find a word or phrase. Repeat to search several phrases in one pass")
     parser.add_argument("--literal", action="store_true",
                         help="Match case, accents, and punctuation with --find")
     parser.add_argument("--region", metavar="LEFT,TOP,RIGHT,BOTTOM",
                         help="Read a rectangle in 0–100%% coordinates from the top left "
                              "of the displayed page")
-    parser.add_argument("--context", type=int, help="Neighboring OCR lines per side (default 1)")
-    parser.add_argument("--max-matches", type=int, help="Maximum matches in total (default 5)")
+    parser.add_argument("--context", type=int, help="Neighboring lines per side (default 1)")
+    parser.add_argument("--max-matches", type=int, help="Maximum matches per query (default 5)")
     parser.add_argument("--crop-dir", type=Path, help="Save a padded PNG for each search match")
     parser.add_argument("--cache-dir", type=Path, help="Reuse local OCR for phrase searches")
     parser.add_argument("--dpi", type=int, help="PDF render resolution, 72–600 (default 300)")
