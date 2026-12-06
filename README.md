@@ -28,7 +28,17 @@ python3 scripts/read_document.py scene.pdf --find "tide" --cache-dir ocr-cache
 
 Search prints up to five matches with one neighboring line on either side by default. Use `--max-matches` to adjust the limit. `--context 0` returns the matched lines. Matching folds accents and case, so a search for MÁRA can find an OCR reading of MARA. A search miss can also mean the OCR missed the word. Try nearby text when checking an uncertain name or date.
 
-Install Pillow (`python3 -m pip install Pillow`) if you want padded PNG crops of matching passages. Reuse an optional private cache for follow-up queries. It contains readable OCR text and word positions. Cached PDF pages still need rendering. For a suspect field, retry only its page with `--dpi 225` and inspect the crop. Small text or multiple columns may require a wider view.
+Add `--literal` to preserve case, accents, and punctuation when searching for a code or exact spelling. For example, `--find "VA-391" --literal` distinguishes it from `VA_391`. Literal search treats spacing between words and across line wraps as a single space.
+
+Install Pillow (`python3 -m pip install Pillow`) to save padded PNG crops of matching passages. Use an optional private OCR cache for follow-up queries. It stores recognized words and positions on disk. Cached PDF pages still need rendering. For a suspect field, retry its page at `--dpi 225` and inspect the crop.
+
+### Read one column or region
+
+```sh
+python3 scripts/read_document.py scene.pdf --pages 2 --region 50,0,100,100 --find "BLUE-338"
+```
+
+`--region LEFT,TOP,RIGHT,BOTTOM` uses percentages of the displayed page or image, measured from its top-left corner. The example sends the right half to OCR. Results keep the original page number, and evidence crops use the selected region. Region selection needs Pillow and uses Poppler's `pdftocairo` for PDF input. Add `--render-dir` to retain the full PDF page.
 
 ### Read a PDF with the matching font
 
@@ -40,6 +50,8 @@ python3 scripts/read_document.py scene.pdf --reference-font /path/to/extension/f
 ```
 
 The reader compares visible glyph shapes with the labelled template, reuses matches within each embedded font, and checks the reconstructed page against a rendering. The matching path handles simple horizontal, left-to-right black text. Ambiguous shapes, scans and unsupported layouts go through the ordinary OCR path. The method used for each page appears on stderr, so stdout can go straight to an agent. The template stays local. Use OCR for screenshots and when the template is unavailable.
+
+For pages verified by font matching, the reader renders a full-resolution image only when it needs an evidence crop or you request `--render-dir`. Region selection uses OCR on the selected area.
 
 ### Use it with an agent
 

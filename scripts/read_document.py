@@ -2,6 +2,7 @@
 """Read a local PDF or raster image with Poppler and Tesseract."""
 import argparse
 from contextlib import ExitStack
+from functools import partial
 import os
 from pathlib import Path
 import re
@@ -115,9 +116,21 @@ def retain_image(source, destination):
         raise
 
 
+def render_page(path, page, dpi, prefix, rasterizer="pdftoppm"):
+    run_tool([rasterizer, "-f", str(page), "-l", str(page),
+              "-r", str(dpi), "-cropbox", "-gray", "-png", "-singlefile",
+              str(path), str(prefix)])
+    return prefix.with_suffix(".png")
+
+
 def read_document(path, selection, language, render_dir=None, find=None,
                   context=1, max_matches=5, crop_dir=None, cache_dir=None, dpi=None,
-                  reference_font=None):
+                  reference_font=None, literal=False, region=None):
+    if literal and find is None:
+        raise ValueError("--literal requires --find.")
+    if region is not None:
+        from page_region import crop_region, parse_region
+        region = parse_region(region)
     input_type = identify_input(path)
     is_pdf = input_type == "pdf"
     if reference_font is not None and not is_pdf:
@@ -126,8 +139,10 @@ def read_document(path, selection, language, render_dir=None, find=None,
         raise ValueError("--dpi requires a PDF and a resolution between 72 and 600.")
     if find is not None:
         from find_passage import report_matches, tokens
-        query = tokens(find)
-        if not query or len(query) > 100:
+        query = find if literal else tokens(find)
+        if literal and not find.strip():
+            raise ValueError("--find with --literal requires non-whitespace text.")
+        if not literal and (not query or len(query) > 100):
             raise ValueError("--find needs between 1 and 100 searchable words.")
         if not 0 <= context <= 5 or not 1 <= max_matches <= 100:
             raise ValueError("Use 0–5 context lines and 1–100 matches.")
@@ -153,7 +168,7 @@ def read_document(path, selection, language, render_dir=None, find=None,
     with ExitStack() as stack:
         workdir = stack.enter_context(tempfile.TemporaryDirectory(prefix="read-document-"))
         reader = None
-        if reference_font is not None:
+        if reference_font is not None and region is None:
             try:
                 from font_reader import FontReader
             except ImportError as error:
@@ -163,25 +178,34 @@ def read_document(path, selection, language, render_dir=None, find=None,
         source_image = path
         if input_type == "jpeg" and jpeg_needs_orientation(path):
             source_image = upright_jpeg(path, Path(workdir) / "upright.png")
+        resolution = dpi or 300
+        prefix = Path(workdir) / "page"
+        # Cairo retained more detail for the region OCR fixtures.
+        rasterizer = "pdftocairo" if region is not None else "pdftoppm"
         for page in pages:
             image_path = source_image
-            tsv = reader.page_tsv(page, dpi or 300) if reader else None
+            tsv = reader.page_tsv(page, resolution) if reader else None
             if reader:
                 method = "font matching" if tsv is not None else "OCR fallback"
                 print(f"[Page {page}] {method}", file=sys.stderr)
-            if is_pdf and (tsv is None or render_dir is not None or crop_dir is not None):
-                prefix = Path(workdir) / "page"
-                run_tool(["pdftoppm", "-f", str(page), "-l", str(page),
-                          "-r", str(dpi or 300), "-cropbox", "-gray", "-png", "-singlefile",
-                          str(path), str(prefix)])
-                image_path = prefix.with_suffix(".png")
+            elif reference_font is not None:
+                print(f"[Page {page}] OCR fallback for selected region", file=sys.stderr)
+            lazy_render = None
+            if is_pdf and (tsv is None or render_dir is not None):
+                image_path = render_page(path, page, resolution, prefix, rasterizer)
                 if render_dir is not None:
                     retain_image(image_path, render_dir / f"page-{page}.png")
+            elif is_pdf and crop_dir is not None:
+                image_path = None
+                lazy_render = partial(render_page, path, page, resolution, prefix)
+            if region is not None:
+                image_path = crop_region(image_path, Path(workdir) / "region.png", region)
             if find is not None:
                 if tsv is None:
                     tsv = load_words(image_path, language, page, cache_dir)
                 found += report_matches(tsv, query, context, max_matches - found,
-                                        image_path, page, crop_dir)
+                                        image_path, page, crop_dir, literal=literal,
+                                        lazy_render=lazy_render)
                 if found == max_matches:
                     print(f"Stopped at the match limit ({max_matches}).")
                     break
@@ -195,7 +219,8 @@ def read_document(path, selection, language, render_dir=None, find=None,
             print(f"[Page {page}]")
             print(content.rstrip())
     if find is not None and not found:
-        print("No matching words on the selected pages. Recognition errors can hide "
+        outcome = "No literal matches" if literal else "No matching words"
+        print(f"{outcome} on the selected pages. Recognition errors can hide "
               "a visible passage. Inspect the page or try a shorter phrase.")
 
 
@@ -206,6 +231,11 @@ def main():
     parser.add_argument("--language", default="eng", help="Installed Tesseract language code(s)")
     parser.add_argument("--render-dir", type=Path, help="Retain PDF page-N.png images here")
     parser.add_argument("--find", help="Find a case- and accent-insensitive word or phrase")
+    parser.add_argument("--literal", action="store_true",
+                        help="Match case, accents, and punctuation with --find")
+    parser.add_argument("--region", metavar="LEFT,TOP,RIGHT,BOTTOM",
+                        help="Read a rectangle in 0–100%% coordinates from the top left "
+                             "of the displayed page")
     parser.add_argument("--context", type=int, help="Neighboring OCR lines per side (default 1)")
     parser.add_argument("--max-matches", type=int, help="Maximum matches in total (default 5)")
     parser.add_argument("--crop-dir", type=Path, help="Save a padded PNG for each search match")
@@ -216,11 +246,14 @@ def main():
     args = parser.parse_args()
     if args.find is None and any(v is not None for v in (args.context, args.max_matches, args.crop_dir, args.cache_dir)):
         parser.error("--context, --max-matches, --crop-dir and --cache-dir require --find")
+    if args.literal and args.find is None:
+        parser.error("--literal requires --find")
     try:
         read_document(args.file.resolve(), args.pages, args.language, args.render_dir, args.find,
                       1 if args.context is None else args.context,
                       5 if args.max_matches is None else args.max_matches, args.crop_dir,
-                      args.cache_dir, args.dpi, args.reference_font)
+                      args.cache_dir, args.dpi, args.reference_font,
+                      literal=args.literal, region=args.region)
     except (OSError, ValueError) as error:
         parser.exit(1, f"read_document: {error}\n")
 

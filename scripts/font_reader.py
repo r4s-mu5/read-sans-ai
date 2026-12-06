@@ -41,7 +41,9 @@ def load_reference(path):
             face = ImageFont.truetype(str(template), 82)
             labels.extend(chars)
             tiles.extend(tile(face, ch) for ch in chars)
-    return np.array(labels), np.stack(tiles)
+    templates = np.stack(tiles).reshape(len(tiles), -1)
+    squared_norms = np.einsum("ij,ij->i", templates, templates)
+    return np.array(labels), templates, squared_norms
 
 
 class MatchingFont:
@@ -70,15 +72,17 @@ class MatchingFont:
         if gid not in self.matches:
             if gid <= 0 or gid >= self.count:
                 return None
-            target = tile(self.face, chr(0xE000 + gid))
-            chars, templates = self.reference
-            costs = np.square(templates - target).sum(axis=(1, 2))
+            target = tile(self.face, chr(0xE000 + gid)).ravel()
+            chars, templates, squared_norms = self.reference
+            target_norm = np.dot(target, target)
+            # Expand the squared distance to avoid a full array of per-pixel differences.
+            costs = squared_norms + target_norm - 2 * np.einsum("ij,j->i", templates, target)
             first = costs.argmin()
             # Styles may share an identical letterform. Only a different
             # character can be a competing interpretation of the glyph.
             runner_up = costs[chars != chars[first]].min()
             # Normalize by ink so punctuation receives the same scrutiny as letters.
-            energy = max(1, np.square(target).sum())
+            energy = max(1, target_norm)
             best = costs[first] / energy
             margin = (runner_up - costs[first]) / energy
             self.matches[gid] = chars[first] if best < .35 and margin > .025 else None
