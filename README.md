@@ -17,7 +17,7 @@ python3 scripts/read_document.py scene.pdf --pages 2 --render-dir review
 python3 scripts/read_document.py screenshot.png > transcript.txt
 ```
 
-The first command prints a transcript headed `[Page 2]` and saves `review/page-2.png`. Use a fresh directory for each run. Omit `--pages` to read the whole PDF, or pass a range such as `2-4`. Image inputs can be JPEG or single-frame PNG. English is the default. Use `--language` with a code from `tesseract --list-langs`.
+The first command prints a transcript headed `[Page 2]` and saves `review/page-2.png`. Use a fresh directory for each run. Omit `--pages` to read the whole PDF, or pass a range such as `2-4`. PDF output uses the visible CropBox. Image inputs can be JPEG or single-frame PNG. JPEGs with EXIF rotation or mirroring need Pillow so OCR and evidence crops share the displayed orientation. English is the default. Use `--language` with a code from `tesseract --list-langs`.
 
 ### Find a passage
 
@@ -26,9 +26,20 @@ python3 scripts/read_document.py scene.pdf --find receipt --pages 2 --context 0 
 python3 scripts/read_document.py scene.pdf --find "tide" --cache-dir ocr-cache
 ```
 
-Search prints up to five matches with one neighboring OCR line on either side by default. Use `--max-matches` to adjust the limit. `--context 0` returns the matched lines. Matching folds accents and case, so a search for MÁRA can find an OCR reading of MARA. A search miss can also mean the OCR missed the word. Try nearby text when checking an uncertain name or date.
+Search prints up to five matches with one neighboring line on either side by default. Use `--max-matches` to adjust the limit. `--context 0` returns the matched lines. Matching folds accents and case, so a search for MÁRA can find an OCR reading of MARA. A search miss can also mean the OCR missed the word. Try nearby text when checking an uncertain name or date.
 
 Install Pillow (`python3 -m pip install Pillow`) if you want padded PNG crops of matching passages. Reuse an optional private cache for follow-up queries. It contains readable OCR text and word positions. Cached PDF pages still need rendering. For a suspect field, retry only its page with `--dpi 225` and inspect the crop. Small text or multiple columns may require a wider view.
+
+### Read a PDF with the matching font
+
+Pass the `fonts/` directory from your local Sans AI extension to compare the regular, italic and sans-serif templates. You can also pass a single labelled TTF when you know the style. A PDF's scrambled embedded subset is unsuitable as the reference. Install the optional packages in the Python environment that runs the reader:
+
+```sh
+python3 -m pip install PyMuPDF fonttools numpy Pillow
+python3 scripts/read_document.py scene.pdf --reference-font /path/to/extension/fonts --pages 2 --find receipt --context 0
+```
+
+The reader compares visible glyph shapes with the labelled template, reuses matches within each embedded font, and checks the reconstructed page against a rendering. The matching path handles simple horizontal, left-to-right black text. Ambiguous shapes, scans and unsupported layouts go through the ordinary OCR path. The method used for each page appears on stderr, so stdout can go straight to an agent. The template stays local. Use OCR for screenshots and when the template is unavailable.
 
 ### Use it with an agent
 
@@ -54,6 +65,6 @@ For a web page, capture the passage after its font has loaded. Scrambled clipboa
 
 ### Accuracy
 
-In two exports of the same scene from the Sans AI 4.5.8 PDF engine, OCR recovered both dialogue lines. It read *MÁRA* as *MARA* twice and misread the year once. Both details were legible in the page images. The [benchmark](benchmark/README.md) includes the source scene, fixture generator, and scoring procedure.
+In two exports of the same scene from the Sans AI 4.5.8 PDF engine, OCR recovered both dialogue lines. It read *MÁRA* as *MARA* twice and misread the year once. Both details were legible in the page images. On six further exports of three documents, the font-assisted reader made zero character errors across 3,554 reference characters after whitespace normalization. English OCR made 41. The [benchmark](benchmark/README.md) includes the source texts, exact-field counts and scoring procedure.
 
 [MIT license](LICENSE). The RMIT font is distributed separately.

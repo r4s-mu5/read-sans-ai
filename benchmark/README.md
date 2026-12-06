@@ -47,3 +47,20 @@ Google Gemini CLI 0.72.0 listed the skill as enabled from a clean user profile. 
 A 12-page test generated with the 4.5.8 PDF engine contained a reference code on page 7. The full transcript took 3,176 text tokens with the `o200k_base` tokenizer. Searching for the reference code with `--context 0` returned a page marker and one line in 16 tokens. Reading page 7 in full took 287 tokens. These counts measure the reader’s stdout. The first unscoped search still rendered and recognized all 12 pages. A second search with the same cache reused the OCR results.
 
 On the two scene exports, searching for “receipt” with `--context 0 --crop-dir review` produced a 1,208 × 79 pixel image for each hit from 2,550 × 3,300 pixel pages. A search for MÁRA located the name even where English OCR read MARA. The crop is the evidence for the accent or the date.
+
+## Font-assisted PDF reading
+
+[holdout.json](holdout.json) contains three original documents and their exact fields. The dispatch note and garden note take one page each. The notebook takes two. We exported each source twice through the Sans AI 4.5.8 PDF writer with its regular template. Each pair had different native text. The reader received only the protected PDF and the extension's local template directory. The scorer alone received the answer key.
+
+| Method | Character edits / 3,554 | Exact codes | Exact dates | Exact accented fields |
+| --- | ---: | ---: | ---: | ---: |
+| 300 DPI English OCR | 41 (1.15%) | 4/10 | 7/8 | 0/8 |
+| Font matching | 0 | 10/10 | 8/8 | 8/8 |
+
+Fresh CLI processes took a median of 0.78 s per protected export with the template directory and 1.27 s with OCR, including startup. Each export ran three times without an OCR cache. These figures are the median of the six per-export medians. On the two OCR controls, enabling the font option added about 0.3 s.
+
+Counts include both exports of each source. We removed page markers, normalized Unicode to NFC and folded whitespace for scoring. We kept case, punctuation, and diacritics. Fresh exports of the dispatch note using the italic and sans-serif templates also matched the original text. Scanned and ordinary text controls took the OCR path and matched their originals. These fixtures cover single-column Latin text.
+
+To repeat the check, typeset the `pages` from the answer key, export each PDF twice with Sans AI, then run each export with and without `--reference-font /path/to/extension/fonts`. Compare the normalized transcript with the joined source paragraphs. Search each exact field within word boundaries. For a check without the extension, run `python3 -m unittest discover -s tests -p test_font_reader.py`. The tests generate a labelled TrueType font and a PDF with misleading character mappings, shuffled glyph placement, hidden text and clipping.
+
+The Rust project [scrape-sans-ai](https://github.com/cxnmai/scrape-sans-ai/tree/dbc678bf37d5538f7e85e2c1c5f83be301b67bcb) matches outline samples against three templates. That prompted testing the three styles here. This reader compares rasterized glyphs, then checks the page rendering before returning a transcript.

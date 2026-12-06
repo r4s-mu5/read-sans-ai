@@ -1,0 +1,83 @@
+{
+  "dispatch": {
+    "pages": [
+      [
+        "Evening dispatch",
+        "Shelf ID: I1l0OQ-5S8B-2Z6G",
+        "Seal code: rn-m-vv-w-9g-q",
+        "Pickup: 08 August 2026, 18:05",
+        "Contact: Léonie Mañana",
+        "The replacement lens is in the left-hand carton. Leave the foam collar in place until the cart reaches the storeroom. When the door catches, lift the handle a little before trying the key again.",
+        "The driver has one more stop after ours and can wait only five minutes. If the office is empty, the volunteer at the side desk can sign for the delivery."
+      ]
+    ],
+    "fields": {
+      "codes": [
+        "I1l0OQ-5S8B-2Z6G",
+        "rn-m-vv-w-9g-q"
+      ],
+      "dates": [
+        "08 August 2026, 18:05"
+      ],
+      "accents": [
+        "Léonie Mañana"
+      ]
+    }
+  },
+  "garden": {
+    "pages": [
+      [
+        "Notes from the west garden",
+        "Meeting: 14 September 2027 at 07:10",
+        "Bed marker: D0O-1Il-S5Z2",
+        "Volunteer: Élodie Çelik",
+        "We moved the bench out of the shade in the late afternoon. The new spot catches the breeze but still leaves room for a wheelbarrow to pass. Two pots of mint are waiting by the tap, where the soil stays damp longer.",
+        "After the next rain, look for a shallow pool just inside the gate. If it lasts past lunch, bring a bucket of gravel from the tool shed and stop before the new path meets the brick wall."
+      ]
+    ],
+    "fields": {
+      "codes": [
+        "D0O-1Il-S5Z2"
+      ],
+      "dates": [
+        "14 September 2027 at 07:10"
+      ],
+      "accents": [
+        "Élodie Çelik"
+      ]
+    }
+  },
+  "notebook": {
+    "pages": [
+      [
+        "Workshop notebook",
+        "Reviewed by: Søren Núñez",
+        "Logged: 29 February 2024",
+        "Gauge label: QO0-IIl1-995g",
+        "The thinner reed gave a clear note on the first attempt. On the second attempt, the clamp slipped and left a small witness mark beside the lower screw. I drew the mark in the margin so we can find it again after polishing.",
+        "At noon we set both instruments on the felt shelf and opened the window. We waited until the ticking from the courtyard clock had stopped before making the final recording."
+      ],
+      [
+        "Follow-up measurements",
+        "Check date: 31 October 2025",
+        "Tray label: UV-VV-WW-rnm",
+        "Review note: “Crème brûlée at Noël.”",
+        "There were twelve washers in the tray in the morning. We took two for the blue housing and set the rest aside for next week. Keep the spare screws in the same envelope as the folded drawing."
+      ]
+    ],
+    "fields": {
+      "codes": [
+        "QO0-IIl1-995g",
+        "UV-VV-WW-rnm"
+      ],
+      "dates": [
+        "29 February 2024",
+        "31 October 2025"
+      ],
+      "accents": [
+        "Søren Núñez",
+        "“Crème brûlée at Noël.”"
+      ]
+    }
+  }
+}

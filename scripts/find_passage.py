@@ -59,13 +59,23 @@ def crop_image(image_path, words, destination):
                min(image.width, max(right) + 16), min(image.height, max(bottom) + 16))
         if box[0] >= box[2] or box[1] >= box[3]:
             raise ValueError("OCR bounds do not overlap this page.")
-        output = os.fdopen(os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb")
+        target = destination
+        suffix = 2
+        while True:
+            try:
+                descriptor = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                target = destination.with_name(f"{destination.stem}-{suffix}{destination.suffix}")
+                suffix += 1
+            else:
+                break
         try:
-            with output:
+            with os.fdopen(descriptor, "wb") as output:
                 image.crop(box).save(output, format="PNG")
         except BaseException:
-            destination.unlink(missing_ok=True)
+            target.unlink(missing_ok=True)
             raise
+        return target
 
 
 def report_matches(tsv, query, context, limit, image_path, page, crop_dir):
@@ -100,11 +110,11 @@ def report_matches(tsv, query, context, limit, image_path, page, crop_dir):
                 begin = max(0, offset - 160)
                 line = ("… " if begin else "") + line[begin:begin + 1000] + (" …" if begin + 1000 < len(line) else "")
             print(line)
-        if min(word.confidence for _, _, word in match) < 70:
+        if any(0 <= word.confidence < 70 for _, _, word in match):
             print("Low OCR confidence in the match. Verify the visible characters.")
         if crop_dir is not None:
             dest = crop_dir / f"page-{page}-match-{found}.png"
-            crop_image(image_path, [word for _, words in region for word in words], dest)
+            dest = crop_image(image_path, [word for _, words in region for word in words], dest)
             print(f"Crop: {dest}")
         if found == limit:
             break
